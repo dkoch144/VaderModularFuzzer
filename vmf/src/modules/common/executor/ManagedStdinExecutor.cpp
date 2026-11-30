@@ -59,6 +59,16 @@ public:
 private:
     std::filesystem::path directory;
 };
+
+void stageInput(const std::filesystem::path& path, const char* data, std::streamsize size)
+{
+    std::ofstream input(path, std::ios::binary);
+    if (size > 0)
+        input.write(data, size);
+    input.close();
+    if (!input)
+        throw RuntimeException("Cannot stage managed testcase input", RuntimeException::UNEXPECTED_ERROR);
+}
 }
 
 struct ManagedStdinExecutor::ReusedHarness
@@ -88,6 +98,11 @@ void ManagedStdinExecutor::init(ConfigInterface& config)
                                RuntimeException::CONFIGURATION_ERROR);
     reusedHarness.reset();
     reuseProcess = config.getBoolParam(getModuleName(), "reuseProcess", false);
+    const auto inputMode = config.getStringParam(getModuleName(), "inputMode", "stdin");
+    if (inputMode != "stdin" && inputMode != "file")
+        throw RuntimeException("ManagedStdinExecutor inputMode must be stdin or file",
+                               RuntimeException::CONFIGURATION_ERROR);
+    useFilePath = inputMode == "file";
 }
 
 void ManagedStdinExecutor::registerStorageNeeds(StorageRegistry& registry)
@@ -106,9 +121,17 @@ void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
 {
     std::optional<ScratchDirectory> scratch;
     std::filesystem::path outputPath;
-    auto start = Clock::now();
     ManagedHarnessResult result;
-    const auto size = entry->getBufferSize(testcaseKey);
+    const auto size = std::max(entry->getBufferSize(testcaseKey), 0);
+    const char* input = size > 0 ? entry->getBufferPointer(testcaseKey) : nullptr;
+    std::filesystem::path testcasePath;
+    if (useFilePath)
+    {
+        scratch.emplace();
+        testcasePath = scratch->path("testcase");
+        stageInput(testcasePath, input, size);
+    }
+    auto start = Clock::now();
     if (reuseProcess)
     {
         if (!reusedHarness)
@@ -120,15 +143,22 @@ void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
             auto command = arguments;
             command.push_back(outputPath.u8string());
             command.push_back(harness.scratch.path("ready").u8string());
-            command.push_back("--vmf-reuse-stdin");
+            command.push_back(useFilePath ? "--vmf-reuse-file" : "--vmf-reuse-stdin");
             harness.session.reset();
             harness.session = std::make_unique<ManagedHarnessSession>(command, timeout);
         }
         std::filesystem::remove(outputPath);
         try
         {
-            const char* input = size > 0 ? entry->getBufferPointer(testcaseKey) : nullptr;
-            result = harness.session->run(input, static_cast<std::uint32_t>(std::max(size, 0)), timeout);
+            if (useFilePath)
+            {
+                const auto path = testcasePath.u8string();
+                result = harness.session->run(path.data(), static_cast<std::uint32_t>(path.size()), timeout);
+            }
+            else
+            {
+                result = harness.session->run(input, static_cast<std::uint32_t>(size), timeout);
+            }
         }
         catch (...)
         {
@@ -139,7 +169,8 @@ void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
     }
     else
     {
-        scratch.emplace();
+        if (!scratch)
+            scratch.emplace();
         const auto inputPath = scratch->path("stdin");
         outputPath = scratch->path("coverage");
         const auto readyPath = scratch->path("ready");
@@ -147,12 +178,16 @@ void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
         command.push_back(outputPath.u8string());
         command.push_back(readyPath.u8string());
 
-        std::ofstream input(inputPath, std::ios::binary);
-        if (size > 0)
-            input.write(entry->getBufferPointer(testcaseKey), size);
-        input.close();
-        if (!input)
-            throw RuntimeException("Cannot stage managed harness stdin", RuntimeException::UNEXPECTED_ERROR);
+        if (useFilePath)
+        {
+            command.push_back("--vmf-file");
+            command.push_back(testcasePath.u8string());
+            stageInput(inputPath, nullptr, 0);
+        }
+        else
+        {
+            stageInput(inputPath, input, size);
+        }
 
         start = Clock::now();
         result = runManagedHarness(command, inputPath, timeout);

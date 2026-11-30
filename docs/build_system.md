@@ -110,3 +110,19 @@ testcases. VMF restarts the process after a crash, timeout, or reset failure.
 A reset failure is logged as a harness error and VMF discards that testcase's
 coverage. The `timeoutInMs` limit applies separately to readiness and to
 each testcase, including reset.
+
+### Deliver managed testcases by file path
+
+Set `inputMode: file` on `ManagedStdinExecutor`. VMF stages a separate binary
+file for each testcase and keeps it available through callback completion
+and reset. The default input mode is `stdin`.
+
+With process reuse enabled, VMF appends `--vmf-reuse-file` after the coverage
+and readiness paths. Use `ReusableStdinHarness.Run` with a callback that
+reads the supplied stream as a UTF-8 path, opens that file, and calls the
+same synchronous testcase handler. The managed test fixture demonstrates
+the adapter.
+
+With fresh-process execution, VMF appends `--vmf-file` and the testcase path
+after the coverage and readiness paths. Stdin is empty. Signal readiness
+before reading the testcase file and running the handler.

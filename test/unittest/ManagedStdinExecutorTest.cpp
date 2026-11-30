@@ -12,7 +12,10 @@ using namespace vmf;
 class ManagedStdinExecutorTest : public testing::Test
 {
 protected:
-    void configure(const std::string& assembly = VMF_TEST_MANAGED_HARNESS, bool reuseProcess = false)
+    enum class InputMode { Stdin, File };
+
+    void configure(const std::string& assembly = VMF_TEST_MANAGED_HARNESS, bool reuseProcess = false,
+                   InputMode inputMode = InputMode::Stdin)
     {
         auto& factory = ModuleFactory::getInstance();
         executor = ExecutorModule::castTo(factory.buildModule("ManagedStdinExecutor", "ManagedStdinExecutor"));
@@ -23,6 +26,8 @@ protected:
         helper.getConfig()->setIntParam("ManagedStdinExecutor", "timeoutInMs", 3000);
         if (reuseProcess)
             helper.getConfig()->setBoolParam("ManagedStdinExecutor", "reuseProcess", true);
+        if (inputMode == InputMode::File)
+            helper.getConfig()->setStringParam("ManagedStdinExecutor", "inputMode", "file");
         auto* registry = helper.getRegistry();
         testcase = registry->registerKey("TEST_CASE", StorageRegistry::BUFFER, StorageRegistry::WRITE_ONLY);
         trace = registry->registerKey("AFL_TRACE_BITS", StorageRegistry::BUFFER_TEMP, StorageRegistry::READ_ONLY);
@@ -105,6 +110,45 @@ TEST_F(ManagedStdinExecutorTest, ReusesHarnessAndPublishesRepeatableCoverage)
     ASSERT_EQ(repeated->getBufferSize(trace), 65536);
     EXPECT_NE(std::memcmp(first->getBufferPointer(trace), requiresPriorTestcase->getBufferPointer(trace), 65536), 0);
     EXPECT_EQ(std::memcmp(first->getBufferPointer(trace), repeated->getBufferPointer(trace), 65536), 0);
+}
+
+TEST_F(ManagedStdinExecutorTest, ReusesHarnessAcrossFilePathTestcases)
+{
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::File);
+    auto& storage = *helper.getStorage();
+    auto* first = addTestcase('L', 0);
+    auto* second = addTestcase('P', 0);
+    auto* repeated = addTestcase('L', 0);
+    auto* failing = addTestcase('E', 0);
+    auto* afterFailure = addTestcase('F', 0);
+    auto* timedOut = addTestcase('T', 0);
+    auto* afterTimeout = addTestcase('F', 0);
+    auto entries = storage.getNewEntries();
+    executor->runTestCases(storage, entries);
+
+    for (auto* entry : {first, second, repeated, afterFailure, afterTimeout})
+    {
+        ASSERT_TRUE(entry->hasTag(success));
+        ASSERT_EQ(entry->getBufferSize(trace), 65536);
+    }
+    EXPECT_NE(std::memcmp(first->getBufferPointer(trace), second->getBufferPointer(trace), 65536), 0);
+    EXPECT_EQ(std::memcmp(first->getBufferPointer(trace), repeated->getBufferPointer(trace), 65536), 0);
+    EXPECT_TRUE(failing->hasTag(crashed));
+    EXPECT_FALSE(failing->hasTag(hung));
+    EXPECT_TRUE(timedOut->hasTag(hung));
+    EXPECT_FALSE(timedOut->hasTag(crashed));
+}
+
+TEST_F(ManagedStdinExecutorTest, DeliversFilePathWithFreshProcessByDefault)
+{
+    configure(VMF_TEST_MANAGED_HARNESS, false, InputMode::File);
+    auto& storage = *helper.getStorage();
+    auto* entry = addTestcase('L', 0);
+    executor->runTestCase(storage, entry);
+    EXPECT_TRUE(entry->hasTag(success));
+    auto* requiresPriorTestcase = addTestcase('P', 0);
+    executor->runTestCase(storage, requiresPriorTestcase);
+    EXPECT_TRUE(requiresPriorTestcase->hasTag(crashed));
 }
 
 TEST_F(ManagedStdinExecutorTest, DeliversTestcasesLargerThanThePipeBuffer)

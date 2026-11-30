@@ -27,6 +27,7 @@ private:
     std::chrono::milliseconds timeout{};
     struct ReusedHarness;
     bool reuseProcess = false;
+    bool useFilePath = false;
     std::unique_ptr<ReusedHarness> reusedHarness;
     AFLCoverageUtil coverage;
     alignas(uint64_t) std::array<uint8_t, coverageMapSize> cumulative{};
