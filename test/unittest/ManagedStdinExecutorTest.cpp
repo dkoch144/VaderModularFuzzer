@@ -102,7 +102,7 @@ protected:
             executor->runTestCase(storage, entries[index]);
         const auto end = Clock::now();
 
-        for (const auto* entry : entries)
+        for (auto* entry : entries)
             ASSERT_TRUE(entry->hasTag(success));
 
         using Microseconds = std::chrono::microseconds;

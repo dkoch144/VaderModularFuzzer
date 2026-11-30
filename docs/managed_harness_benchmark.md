@@ -27,4 +27,6 @@ managed_harness_benchmark,input_mode,process_mode,testcases,total_us,first_testc
 ```
 
 Compare fresh and reuse measurements within the same platform and input mode.
-Repeat the command on an idle machine when comparing small latency differences.
+Fresh runs precede reuse runs. Each first-testcase measurement starts a new
+process, and the host's file cache can carry over between runs. Treat small
+latency differences as inconclusive with this run order.
