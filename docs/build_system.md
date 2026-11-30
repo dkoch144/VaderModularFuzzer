@@ -138,3 +138,28 @@ The full build stages the instrumented .NET 10 harness, YAML config, and
 inputs. The `hay` and partial `need` inputs exit normally. The `needle`
 input triggers a deliberate testcase failure. Use `haystack_stdin_reuse.yaml`
 in the same directory to test with process reuse enabled.
+
+### Test managed fuzzing in Docker
+
+Build the image from the repository root:
+
+```bash
+git submodule update --init submodules/vmf-dotnet-instrumenter
+docker build -f dockerfiles/Dockerfile.dotnet -t vmf-dotnet .
+```
+
+The image defaults to Bash. Open an interactive shell with
+`docker run --rm -it vmf-dotnet`, or pass CTest explicitly to run the
+instrumenter and managed executor checks:
+
+```bash
+docker run --rm vmf-dotnet ctest --test-dir build --output-on-failure \
+  --no-tests=error -R '^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.])'
+```
+
+To run the synthetic C# haystack from the image:
+
+```bash
+docker run --rm -it -w /usr/local/src/vmf/build vmf-dotnet \
+  ./vader -c dotnet/managed-haystack/haystack_stdin.yaml
+```

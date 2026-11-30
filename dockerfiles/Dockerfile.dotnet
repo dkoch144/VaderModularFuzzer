@@ -1,0 +1,36 @@
+FROM ubuntu:24.04 AS deps
+ARG DEBIAN_FRONTEND=noninteractive
+
+# General dependencies
+RUN set -eux \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends --fix-missing \
+        ca-certificates
+
+# Development dependencies
+RUN set -eux \
+    && apt-get install -y --no-install-recommends --fix-missing \
+        build-essential \
+        cmake \
+        dotnet-sdk-10.0 \
+        libcurl4-openssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+FROM deps AS vmf
+ARG BUILD_JOBS=4
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
+
+# Copy and build the local VMF checkout with .NET enabled
+WORKDIR /usr/local/src/vmf
+COPY CMakeLists.txt ./
+COPY data/ data/
+COPY vmf/ vmf/
+COPY test/ test/
+COPY submodules/vmf-dotnet-instrumenter/ submodules/vmf-dotnet-instrumenter/
+
+RUN set -eux \
+    && cmake -S . -B build -DVMF_ENABLE_DOTNET=ON \
+    && cmake --build build --parallel "${BUILD_JOBS}"
+
+# Run the Linux .NET fixture checks
+#CMD ["ctest", "--test-dir", "build", "--output-on-failure", "--no-tests=error", "-R", "^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.])"]
