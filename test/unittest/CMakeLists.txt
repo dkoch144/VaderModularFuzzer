@@ -103,6 +103,12 @@ if(VMF_ENABLE_DOTNET AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   target_compile_definitions(VmfTest PRIVATE
     VMF_TEST_DOTNET="${VMF_DOTNET_EXECUTABLE}"
     VMF_TEST_MANAGED_HARNESS="${managed_fixture_dir}-staged/ManagedHarness.dll")
+  add_custom_target(vmf_managed_harness_benchmark
+    COMMAND "$<TARGET_FILE:VmfTest>" --gtest_also_run_disabled_tests
+      "--gtest_filter=DISABLED_ManagedHarnessBenchmark.*"
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+    DEPENDS VmfTest
+    VERBATIM)
 endif()
 target_compile_definitions(VmfTest PRIVATE
   GRAMATRON_TEST_PDA="${CMAKE_CURRENT_SOURCE_DIR}/inputs/gramatron.json")

@@ -4,7 +4,10 @@
 #include "ModuleFactory.hpp"
 #include "ModuleTestHelper.hpp"
 #include <gtest/gtest.h>
+#include <array>
+#include <chrono>
 #include <cstring>
+#include <iostream>
 #include <vector>
 
 using namespace vmf;
@@ -79,6 +82,57 @@ protected:
     int crashed{};
     int hung{};
 };
+
+class DISABLED_ManagedHarnessBenchmark : public ManagedStdinExecutorTest
+{
+protected:
+    void measure(InputMode inputMode, bool reuseProcess)
+    {
+        configure(VMF_TEST_MANAGED_HARNESS, reuseProcess, inputMode);
+        auto& storage = *helper.getStorage();
+        std::array<StorageEntry*, 64> entries{};
+        for (std::size_t index = 0; index < entries.size(); ++index)
+            entries[index] = addTestcase(index % 2 == 0 ? 'B' : 'Q', 0);
+
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        executor->runTestCase(storage, entries.front());
+        const auto first = Clock::now();
+        for (std::size_t index = 1; index < entries.size(); ++index)
+            executor->runTestCase(storage, entries[index]);
+        const auto end = Clock::now();
+
+        for (const auto* entry : entries)
+            ASSERT_TRUE(entry->hasTag(success));
+
+        using Microseconds = std::chrono::microseconds;
+        std::cout << "managed_harness_benchmark,"
+                  << (inputMode == InputMode::Stdin ? "stdin" : "file") << ','
+                  << (reuseProcess ? "reuse" : "fresh") << ',' << entries.size() << ','
+                  << std::chrono::duration_cast<Microseconds>(end - start).count() << ','
+                  << std::chrono::duration_cast<Microseconds>(first - start).count() << '\n';
+    }
+};
+
+TEST_F(DISABLED_ManagedHarnessBenchmark, StdinFresh)
+{
+    measure(InputMode::Stdin, false);
+}
+
+TEST_F(DISABLED_ManagedHarnessBenchmark, StdinReuse)
+{
+    measure(InputMode::Stdin, true);
+}
+
+TEST_F(DISABLED_ManagedHarnessBenchmark, FileFresh)
+{
+    measure(InputMode::File, false);
+}
+
+TEST_F(DISABLED_ManagedHarnessBenchmark, FileReuse)
+{
+    measure(InputMode::File, true);
+}
 
 TEST_F(ManagedStdinExecutorTest, ReusedHarnessDeliversEmptyStdinForAnUnallocatedTestcase)
 {

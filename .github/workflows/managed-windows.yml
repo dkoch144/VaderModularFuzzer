@@ -26,3 +26,7 @@ jobs:
         run: ctest --test-dir build -C Release -R '^ManagedCoverageInstrumenter$' --output-on-failure --no-tests=error
       - name: Verify binary stdin and AFL feedback through VMF
         run: ctest --test-dir build -C Release -R '^ManagedStdinExecutorTest\.' --output-on-failure --no-tests=error
+      - name: Measure managed harness process reuse
+        run: |
+          dotnet --info
+          cmake --build build --config Release --target vmf_managed_harness_benchmark
