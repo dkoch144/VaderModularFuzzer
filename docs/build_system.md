@@ -126,3 +126,15 @@ the adapter.
 With fresh-process execution, VMF appends `--vmf-file` and the testcase path
 after the coverage and readiness paths. Stdin is empty. Signal readiness
 before reading the testcase file and running the handler.
+
+The synthetic C# haystack example mutates the supplied seeds and runs
+continuously until stopped with Ctrl+C. From the CMake build directory, run:
+
+```bash
+./vader -c dotnet/managed-haystack/haystack_stdin.yaml
+```
+
+The full build stages the instrumented .NET 10 harness, YAML config, and
+inputs. The `hay` and partial `need` inputs exit normally. The `needle`
+input triggers a deliberate testcase failure. Use `haystack_stdin_reuse.yaml`
+in the same directory to test with process reuse enabled.

@@ -1,0 +1,35 @@
+# Run from the CMake build directory with vader -c dotnet/managed-haystack/haystack_stdin_reuse.yaml.
+vmfFramework:
+  additionalPluginsDir: [build_artifacts]
+  outputBaseDir: managed-haystack-reuse-output
+  logLevel: 1
+
+vmfModules:
+  storage:
+    className: SimpleStorage
+  controller:
+    className: IterativeController
+    children:
+      - className: DirectoryBasedSeedGen
+      - className: GeneticAlgorithmInputGenerator
+      - className: ManagedStdinExecutor
+      - className: AFLFeedback
+      - className: ComputeStats
+      - className: StatsOutput
+  GeneticAlgorithmInputGenerator:
+    children:
+      - className: AFLFlipBitMutator
+      - className: AFLFlipByteMutator
+      - className: AFLRandomByteAddSubMutator
+      - className: AFLCloneMutator
+      - className: AFLDeleteMutator
+
+DirectoryBasedSeedGen:
+  inputDir: dotnet/managed-haystack/test-input
+
+ManagedStdinExecutor:
+  reuseProcess: true
+  sutArgv: [dotnet, dotnet/managed-haystack/staged/ManagedHaystack.dll]
+
+StatsOutput:
+  outputRateInSeconds: 2

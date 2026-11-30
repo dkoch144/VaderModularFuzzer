@@ -117,7 +117,12 @@ void ManagedStdinExecutor::registerStorageNeeds(StorageRegistry& registry)
     hungTag = registry.registerTag("HUNG", StorageRegistry::WRITE_ONLY);
 }
 
-void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
+void ManagedStdinExecutor::registerMetadataNeeds(StorageRegistry& registry)
+{
+    totalCoverageKey = registry.registerUIntKey("TOTAL_BYTES_COVERED", StorageRegistry::WRITE_ONLY, 0);
+}
+
+void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* entry)
 {
     std::optional<ScratchDirectory> scratch;
     std::filesystem::path outputPath;
@@ -225,6 +230,10 @@ void ManagedStdinExecutor::runTestCase(StorageModule&, StorageEntry* entry)
     entry->allocateAndCopyBuffer(traceKey, coverageMapSize, reinterpret_cast<char*>(trace.data()));
     entry->setValue(coverageCountKey, coverage.countBytes(trace.data(), coverageMapSize));
     if (coverage.hasNewBits(trace.data(), cumulative.data(), coverageMapSize))
+    {
         entry->addTag(novelTag);
+        storage.getMetadata().setValue(totalCoverageKey,
+            coverage.countNon255Bytes(cumulative.data(), coverageMapSize));
+    }
     entry->addTag(successTag);
 }

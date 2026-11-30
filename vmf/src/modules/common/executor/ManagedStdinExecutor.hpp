@@ -19,6 +19,7 @@ public:
 
     void init(ConfigInterface& config) override;
     void registerStorageNeeds(StorageRegistry& registry) override;
+    void registerMetadataNeeds(StorageRegistry& registry) override;
     void runTestCase(StorageModule& storage, StorageEntry* entry) override;
 
 private:
@@ -36,6 +37,7 @@ private:
     int timingKey{};
     int traceKey{};
     int coverageCountKey{};
+    int totalCoverageKey{};
     int novelTag{};
     int successTag{};
     int crashedTag{};

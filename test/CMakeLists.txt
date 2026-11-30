@@ -28,3 +28,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/test/unittest/inputs/AFLForkserverExecuto
 add_subdirectory(${PROJECT_SOURCE_DIR}/test/unittest/inputs/AFLForkserverExecutorTest/haystackSUT)
 add_subdirectory(${PROJECT_SOURCE_DIR}/test/unittest/inputs/DictionaryMutator)
 add_subdirectory(${PROJECT_SOURCE_DIR}/test/unittest/inputs/ConfigManagerTest)
+
+if(VMF_ENABLE_DOTNET AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    add_subdirectory(managedHaystackSUT)
+endif()
