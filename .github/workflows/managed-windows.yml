@@ -29,4 +29,8 @@ jobs:
       - name: Measure managed harness process reuse
         run: |
           dotnet --info
-          cmake --build build --config Release --target vmf_managed_harness_benchmark
+          for ($trial = 1; $trial -le 5; $trial++) {
+            Write-Output "Managed harness benchmark repetition $trial"
+            cmake --build build --config Release --target vmf_managed_harness_benchmark
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
