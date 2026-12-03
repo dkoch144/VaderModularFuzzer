@@ -34,7 +34,62 @@ testcases per second as `(testcases - 1) * 1000000 / (total_us - first_testcase_
 Each first-testcase measurement starts a new process, and the host's file cache
 can carry over between runs.
 
-## Measurements
+## Shared coverage measurements
+
+### Linux fixture
+
+Fifteen Release repetitions alternated the order of the file and shared
+coverage transports for each input mode. The process was pinned to CPUs 28,
+30, 32, and 34 on Ubuntu 24.04.2 LTS with an Intel Xeon E5-2697 v4. The
+instrumenter and coverage runtime were built from `7e16036`.
+
+| Testcase input | Coverage | Median first testcase (ms) | Median steady-state testcases/s | Range (testcases/s) |
+| --- | --- | ---: | ---: | ---: |
+| stdin | File | 101.8 | 1350 | 1304–1387 |
+| stdin | Shared memory | 110.6 | 1544 | 1494–1591 |
+| File path | File | 108.1 | 989 | 928–1007 |
+| File path | Shared memory | 116.6 | 982 | 932–1004 |
+
+For stdin, shared memory improved steady-state throughput in all 15 pairs.
+The median paired improvement was 14.5%, and the throughput ranges were
+disjoint. File-path input showed a median paired change of −0.4%, within
+run-to-run variation.
+
+### Instrumented StbImageSharp
+
+The downstream stdin harness was built in Release from StbImageSharp revision
+[`78cce71`](https://github.com/dkoch144/StbImageSharp/tree/78cce719949ec44b6d598ea9b1776218adea9789).
+The staged `StbImageSharp.dll` was instrumented with VMF's managed instrumenter.
+The local harness build accepted an optional `--vmf-shared-coverage` after
+`--vmf-reuse-stdin` and passed that selection to
+`ReusableStdinHarness.Run(..., sharedCoverage: ...)`. The original file
+transport command line also worked with this build.
+
+The downstream measurement drove the harness protocol directly on the Linux
+fixture host. Each process received a fixed sequence starting with empty input,
+then the existing fixtures listed below. Each input completed successfully and
+produced a nonzero 65,536-byte managed coverage map. The tester compared the
+maps byte-for-byte for each position in the sequence. Timing includes framing,
+decoding, reset, acknowledgement, and coverage readback. The first-testcase
+measurement also includes process launch and readiness.
+
+| Target | Valid fixtures after empty input |
+| --- | --- |
+| `info`, `byte` | `IDockable.png`, `DockPanes.jpg`, `sample_1280×853.hdr`, `somersault.gif` |
+| `float` | `IDockable.png`, `DockPanes.jpg`, `sample_1280×853.hdr` |
+| `gif` | `somersault.gif` |
+
+All maps matched between transports across five repetitions per target. The
+repetitions alternated transport order. Throughput excludes the first testcase.
+
+| Target | Cases per run | File first (ms) | Shared first (ms) | File cases/s, median [range] | Shared cases/s, median [range] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `info` | 60 | 137.5 | 146.7 | 223.10 [218.68–225.13] | 230.72 [228.84–244.67] |
+| `byte` | 10 | 110.5 | 118.5 | 1.97 [1.89–2.32] | 1.89 [1.71–2.36] |
+| `float` | 8 | 49.6 | 51.6 | 2.50 [1.79–2.56] | 2.74 [2.69–2.75] |
+| `gif` | 4 | 104.2 | 52.0 | 0.36 [0.35–0.41] | 0.38 [0.35–0.39] |
+
+## Process reuse baseline
 
 One Release run per platform from VMF revision `35d82f4` and instrumenter
 revision `a9f8e9f`. Each row covers the same 64-testcase sequence.
