@@ -168,7 +168,7 @@ instrumenter and managed executor checks:
 
 ```bash
 docker run --rm vmf-dotnet ctest --test-dir build --output-on-failure \
-  --no-tests=error -R '^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.])'
+  --no-tests=error -R '^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.]|CoverageTransports/ReusedManagedHarnessTest[.])'
 ```
 
 To run the synthetic C# haystack from the image:

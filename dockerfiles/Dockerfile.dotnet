@@ -33,4 +33,4 @@ RUN set -eux \
     && cmake --build build --parallel "${BUILD_JOBS}"
 
 # Run the Linux .NET fixture checks
-#CMD ["ctest", "--test-dir", "build", "--output-on-failure", "--no-tests=error", "-R", "^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.])"]
+#CMD ["ctest", "--test-dir", "build", "--output-on-failure", "--no-tests=error", "-R", "^(ManagedCoverageInstrumenter$|ManagedStdinExecutorTest[.]|CoverageTransports/ReusedManagedHarnessTest[.])"]
