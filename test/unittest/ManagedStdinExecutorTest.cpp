@@ -18,14 +18,18 @@ protected:
     enum class InputMode { Stdin, File };
 
     void configure(const std::string& assembly = VMF_TEST_MANAGED_HARNESS, bool reuseProcess = false,
-                   InputMode inputMode = InputMode::Stdin, bool sharedCoverage = false)
+                   InputMode inputMode = InputMode::Stdin, bool sharedCoverage = false,
+                   const std::string& harnessOption = {})
     {
         auto& factory = ModuleFactory::getInstance();
         executor = ExecutorModule::castTo(factory.buildModule("ManagedStdinExecutor", "ManagedStdinExecutor"));
         feedback = FeedbackModule::castTo(factory.buildModule("AFLFeedback", "AFLFeedback"));
         helper.addModule(executor);
         helper.addModule(feedback);
-        helper.getConfig()->setStringVectorParam("ManagedStdinExecutor", "sutArgv", {VMF_TEST_DOTNET, assembly});
+        std::vector<std::string> arguments{VMF_TEST_DOTNET, assembly};
+        if (!harnessOption.empty())
+            arguments.push_back(harnessOption);
+        helper.getConfig()->setStringVectorParam("ManagedStdinExecutor", "sutArgv", arguments);
         helper.getConfig()->setIntParam("ManagedStdinExecutor", "timeoutInMs", 3000);
         if (reuseProcess)
             helper.getConfig()->setBoolParam("ManagedStdinExecutor", "reuseProcess", true);
@@ -90,6 +94,30 @@ protected:
 TEST_F(ManagedStdinExecutorTest, RejectsSharedCoverageWithoutProcessReuse)
 {
     EXPECT_THROW(configure(VMF_TEST_MANAGED_HARNESS, false, InputMode::Stdin, true), RuntimeException);
+}
+
+TEST_F(ManagedStdinExecutorTest, ReportsFileOnlyHarnessAsSharedCoverageSetupError)
+{
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, true, "--fixture-file-only-coverage");
+    auto* entry = addTestcase('B', 0);
+
+    try
+    {
+        executor->runTestCase(*helper.getStorage(), entry);
+        FAIL() << "Expected startup to reject file coverage readiness";
+    }
+    catch (RuntimeException& error)
+    {
+        EXPECT_EQ(error.getErrorCode(), RuntimeException::CONFIGURATION_ERROR);
+        const std::string reason = error.getReason();
+        EXPECT_NE(reason.find("signaled file coverage readiness"), std::string::npos);
+        EXPECT_NE(reason.find("shared-memory coverage readiness"), std::string::npos);
+        EXPECT_NE(reason.find("--vmf-shared-coverage"), std::string::npos);
+        EXPECT_NE(reason.find("coverageTransport: file"), std::string::npos);
+    }
+    EXPECT_FALSE(entry->hasTag(success));
+    EXPECT_FALSE(entry->hasTag(crashed));
+    EXPECT_FALSE(entry->hasTag(hung));
 }
 
 class DISABLED_ManagedHarnessBenchmark : public ManagedStdinExecutorTest
