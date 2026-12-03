@@ -2,8 +2,9 @@ using Vmf.ManagedCoverage;
 
 try
 {
-    if (args.Length == 3 && args[2] == ReusableStdinHarness.Argument)
-        return ReusableStdinHarness.Run(args[0], RunTestcase, () => { });
+    bool sharedCoverage = args.Length == 4 && args[3] == ReusableStdinHarness.SharedCoverageArgument;
+    if ((args.Length == 3 || sharedCoverage) && args[2] == ReusableStdinHarness.Argument)
+        return ReusableStdinHarness.Run(args[0], RunTestcase, () => { }, sharedCoverage);
 
     using var stdin = Console.OpenStandardInput();
     using var input = new MemoryStream();

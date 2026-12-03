@@ -155,7 +155,7 @@ ManagedHarnessResult vmf::runManagedHarness(const std::vector<std::string>& argu
 }
 
 ManagedHarnessSession::ManagedHarnessSession(const std::vector<std::string>& arguments,
-                                             std::chrono::milliseconds timeout)
+                                             std::chrono::milliseconds timeout, bool sharedCoverage)
 {
     std::vector<char*> argv;
     for (const auto& argument : arguments)
@@ -184,11 +184,12 @@ ManagedHarnessSession::ManagedHarnessSession(const std::vector<std::string>& arg
                                RuntimeException::CONFIGURATION_ERROR);
     }
 
+    const char ready = sharedCoverage ? 'M' : 'R';
     char response{};
     try
     {
         if (transfer(channel, child, nullptr, &response, 1, deadline) == ManagedHarnessResult::Success &&
-            response == 'R')
+            response == ready)
             return;
     }
     catch (...)
@@ -197,7 +198,9 @@ ManagedHarnessSession::ManagedHarnessSession(const std::vector<std::string>& arg
         throw;
     }
     stop();
-    throw RuntimeException("Managed harness startup failed or timed out before signaling readiness",
+    throw RuntimeException(sharedCoverage ?
+        "Managed harness startup did not signal shared-memory coverage readiness; check the mapping and harness support for --vmf-shared-coverage" :
+        "Managed harness startup failed or timed out before signaling readiness",
                            RuntimeException::CONFIGURATION_ERROR);
 }
 

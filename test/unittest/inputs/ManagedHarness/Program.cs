@@ -1,7 +1,9 @@
 using Vmf.ManagedCoverage;
 
-bool reuseFile = args.Length == 3 && args[2] == "--vmf-reuse-file";
-if (reuseFile || (args.Length == 3 && args[2] == ReusableStdinHarness.Argument))
+bool sharedCoverage = args.Length == 4 && args[3] == ReusableStdinHarness.SharedCoverageArgument;
+bool reuseRequested = args.Length == 3 || sharedCoverage;
+bool reuseFile = reuseRequested && args[2] == "--vmf-reuse-file";
+if (reuseFile || (reuseRequested && args[2] == ReusableStdinHarness.Argument))
 {
     if (File.Exists(args[1]))
     {
@@ -40,7 +42,7 @@ if (reuseFile || (args.Length == 3 && args[2] == ReusableStdinHarness.Argument))
                 throw new InvalidOperationException("Testcase file disappeared before reset");
             if (failReset)
                 throw new InvalidOperationException("Testcase reset failed");
-        });
+        }, sharedCoverage);
     }
     catch (Exception error)
     {

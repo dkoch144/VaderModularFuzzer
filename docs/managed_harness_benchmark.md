@@ -1,7 +1,7 @@
 # Measure managed harness process reuse
 
 Configure a .NET-enabled Release build and run the opt-in benchmark target.
-Use the same build and machine for all four measurements.
+Use the same build and machine for all measurements.
 
 ```sh
 git submodule update --init submodules/vmf-dotnet-instrumenter
@@ -20,16 +20,19 @@ including process startup when applicable, input staging, and coverage
 collection. Fixture setup and process cleanup after the last testcase are
 outside the timed interval. Each configuration starts with a new executor.
 
-The benchmark prints four lines in this CSV format:
+The benchmark prints six lines in this CSV format:
 
 ```text
 managed_harness_benchmark,input_mode,process_mode,testcases,total_us,first_testcase_us
 ```
 
-Compare fresh and reuse measurements within the same platform and input mode.
-Fresh runs precede reuse runs. Each first-testcase measurement starts a new
-process, and the host's file cache can carry over between runs. Treat small
-latency differences as inconclusive with this run order.
+The process modes are `fresh`, `reuse` (reused process with file coverage), and
+`shared` (reused process with shared-memory coverage). Compare `reuse` and
+`shared` within each input mode on the same machine. Repeat the runs to observe
+variation. Report first-testcase latency separately and calculate steady-state
+testcases per second as `(testcases - 1) * 1000000 / (total_us - first_testcase_us)`.
+Each first-testcase measurement starts a new process, and the host's file cache
+can carry over between runs.
 
 ## Measurements
 

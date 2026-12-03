@@ -295,7 +295,7 @@ struct ManagedHarnessSession::Process
 };
 
 ManagedHarnessSession::ManagedHarnessSession(const std::vector<std::string>& arguments,
-                                             std::chrono::milliseconds timeout)
+                                             std::chrono::milliseconds timeout, bool sharedCoverage)
 {
     SECURITY_ATTRIBUTES inheritable{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     Handle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -315,11 +315,14 @@ ManagedHarnessSession::ManagedHarnessSession(const std::vector<std::string>& arg
     process->output = std::move(output.parent);
     process->event = std::move(event);
 
+    const char ready = sharedCoverage ? 'M' : 'R';
     char response{};
-    if (process->receive(response, deadline) != ManagedHarnessResult::Success || response != 'R')
+    if (process->receive(response, deadline) != ManagedHarnessResult::Success || response != ready)
     {
         stop();
-        throw RuntimeException("Managed harness startup failed or timed out before signaling readiness",
+        throw RuntimeException(sharedCoverage ?
+        "Managed harness startup did not signal shared-memory coverage readiness; check the mapping and harness support for --vmf-shared-coverage" :
+        "Managed harness startup failed or timed out before signaling readiness",
                                RuntimeException::CONFIGURATION_ERROR);
     }
 }

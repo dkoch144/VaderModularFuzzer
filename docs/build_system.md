@@ -88,7 +88,7 @@ After readiness, VMF marks a nonzero exit or abnormal termination as `CRASHED`
 and a timeout as `HUNG`. The optional `timeoutInMs` defaults to 5000 and applies
 to startup and testcase execution together.
 
-Run `ctest -R ManagedStdinExecutorTest --output-on-failure` to exercise this
+Run `ctest -R "ManagedStdinExecutorTest|ReusedManagedHarnessTest" --output-on-failure` to exercise this
 through VMF using the repository-owned, staged .NET 10 fixture.
 With the Visual Studio generator, add `-C Release` or the configuration you
 built to the CTest commands.
@@ -110,6 +110,20 @@ testcases. VMF restarts the process after a crash, timeout, or reset failure.
 A reset failure is logged as a harness error and VMF discards that testcase's
 coverage. The `timeoutInMs` limit applies separately to readiness and to
 each testcase, including reset.
+
+### Deliver managed coverage through shared memory
+
+Set `coverageTransport: shared-memory` alongside `reuseProcess: true` on
+`ManagedStdinExecutor`. This works with both `inputMode: stdin` and
+`inputMode: file`. Existing configurations use `coverageTransport: file`.
+
+VMF appends `--vmf-shared-coverage` after the reuse mode argument and supplies
+the session mapping path in the coverage path argument. For harnesses that
+accept this flag, call the updated `ReusableStdinHarness.Run` overload with
+`sharedCoverage: true`. The helper maps coverage before signaling readiness.
+VMF publishes a snapshot only after the testcase callback and reset complete
+successfully. A replacement process gets a new mapping. A missing shared
+coverage readiness signal is a configuration error.
 
 ### Deliver managed testcases by file path
 

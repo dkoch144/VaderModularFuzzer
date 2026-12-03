@@ -24,7 +24,8 @@ ManagedHarnessResult runManagedHarness(const std::vector<std::string>& arguments
 class ManagedHarnessSession
 {
 public:
-    ManagedHarnessSession(const std::vector<std::string>& arguments, std::chrono::milliseconds timeout);
+    ManagedHarnessSession(const std::vector<std::string>& arguments, std::chrono::milliseconds timeout,
+                          bool sharedCoverage);
     ~ManagedHarnessSession();
     ManagedHarnessSession(const ManagedHarnessSession&) = delete;
     ManagedHarnessSession& operator=(const ManagedHarnessSession&) = delete;

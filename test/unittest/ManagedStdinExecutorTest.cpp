@@ -18,7 +18,7 @@ protected:
     enum class InputMode { Stdin, File };
 
     void configure(const std::string& assembly = VMF_TEST_MANAGED_HARNESS, bool reuseProcess = false,
-                   InputMode inputMode = InputMode::Stdin)
+                   InputMode inputMode = InputMode::Stdin, bool sharedCoverage = false)
     {
         auto& factory = ModuleFactory::getInstance();
         executor = ExecutorModule::castTo(factory.buildModule("ManagedStdinExecutor", "ManagedStdinExecutor"));
@@ -29,11 +29,14 @@ protected:
         helper.getConfig()->setIntParam("ManagedStdinExecutor", "timeoutInMs", 3000);
         if (reuseProcess)
             helper.getConfig()->setBoolParam("ManagedStdinExecutor", "reuseProcess", true);
+        if (sharedCoverage)
+            helper.getConfig()->setStringParam("ManagedStdinExecutor", "coverageTransport", "shared-memory");
         if (inputMode == InputMode::File)
             helper.getConfig()->setStringParam("ManagedStdinExecutor", "inputMode", "file");
         auto* registry = helper.getRegistry();
         testcase = registry->registerKey("TEST_CASE", StorageRegistry::BUFFER, StorageRegistry::WRITE_ONLY);
         trace = registry->registerKey("AFL_TRACE_BITS", StorageRegistry::BUFFER_TEMP, StorageRegistry::READ_ONLY);
+        coverageCount = registry->registerKey("COVERAGE_COUNT", StorageRegistry::UINT, StorageRegistry::READ_ONLY);
         novel = registry->registerTag("HAS_NEW_COVERAGE", StorageRegistry::READ_ONLY);
         success = registry->registerTag("RAN_SUCCESSFULLY", StorageRegistry::READ_ONLY);
         crashed = registry->registerTag("CRASHED", StorageRegistry::READ_ONLY);
@@ -49,9 +52,9 @@ protected:
         return entry;
     }
 
-    void expectReplacementStartupFailure(char input)
+    void expectReplacementStartupFailure(char input, bool sharedCoverage)
     {
-        configure(VMF_TEST_MANAGED_HARNESS, true);
+        configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, sharedCoverage);
         auto& storage = *helper.getStorage();
         auto* stopped = addTestcase(input, 0);
         auto* next = addTestcase('F', 0);
@@ -77,18 +80,24 @@ protected:
     FeedbackModule* feedback{};
     int testcase{};
     int trace{};
+    int coverageCount{};
     int novel{};
     int success{};
     int crashed{};
     int hung{};
 };
 
+TEST_F(ManagedStdinExecutorTest, RejectsSharedCoverageWithoutProcessReuse)
+{
+    EXPECT_THROW(configure(VMF_TEST_MANAGED_HARNESS, false, InputMode::Stdin, true), RuntimeException);
+}
+
 class DISABLED_ManagedHarnessBenchmark : public ManagedStdinExecutorTest
 {
 protected:
-    void measure(InputMode inputMode, bool reuseProcess)
+    void measure(InputMode inputMode, bool reuseProcess, bool sharedCoverage = false)
     {
-        configure(VMF_TEST_MANAGED_HARNESS, reuseProcess, inputMode);
+        configure(VMF_TEST_MANAGED_HARNESS, reuseProcess, inputMode, sharedCoverage);
         auto& storage = *helper.getStorage();
         std::array<StorageEntry*, 64> entries{};
         for (std::size_t index = 0; index < entries.size(); ++index)
@@ -108,7 +117,7 @@ protected:
         using Microseconds = std::chrono::microseconds;
         std::cout << "managed_harness_benchmark,"
                   << (inputMode == InputMode::Stdin ? "stdin" : "file") << ','
-                  << (reuseProcess ? "reuse" : "fresh") << ',' << entries.size() << ','
+                  << (sharedCoverage ? "shared" : (reuseProcess ? "reuse" : "fresh")) << ',' << entries.size() << ','
                   << std::chrono::duration_cast<Microseconds>(end - start).count() << ','
                   << std::chrono::duration_cast<Microseconds>(first - start).count() << '\n';
     }
@@ -134,9 +143,82 @@ TEST_F(DISABLED_ManagedHarnessBenchmark, FileReuse)
     measure(InputMode::File, true);
 }
 
-TEST_F(ManagedStdinExecutorTest, ReusedHarnessDeliversEmptyStdinForAnUnallocatedTestcase)
+TEST_F(DISABLED_ManagedHarnessBenchmark, StdinShared)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true);
+    measure(InputMode::Stdin, true, true);
+}
+
+TEST_F(DISABLED_ManagedHarnessBenchmark, FileShared)
+{
+    measure(InputMode::File, true, true);
+}
+
+class ReusedManagedHarnessTest : public ManagedStdinExecutorTest, public testing::WithParamInterface<bool>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(CoverageTransports, ReusedManagedHarnessTest, testing::Bool());
+
+class ManagedCoverageProbe : public ManagedStdinExecutorTest
+{
+public:
+    struct Snapshot
+    {
+        std::vector<char> bytes;
+        unsigned int count;
+        bool novel;
+
+        bool operator==(const Snapshot& other) const
+        {
+            return bytes == other.bytes && count == other.count && novel == other.novel;
+        }
+    };
+
+    std::vector<Snapshot> collect(InputMode mode, bool shared)
+    {
+        configure(VMF_TEST_MANAGED_HARNESS, true, mode, shared);
+        auto& storage = *helper.getStorage();
+        std::vector<Snapshot> snapshots;
+        std::vector<StorageEntry*> entries;
+        for (char input : {'B', 'Q', 'B'})
+        {
+            auto* entry = addTestcase(input, 0);
+            entries.push_back(entry);
+            executor->runTestCase(storage, entry);
+            EXPECT_TRUE(entry->hasTag(success));
+            EXPECT_EQ(entry->getBufferSize(trace), 65536);
+            if (!entry->hasTag(success) || entry->getBufferSize(trace) != 65536)
+                return {};
+            auto* bytes = entry->getBufferPointer(trace);
+            snapshots.push_back({{bytes, bytes + 65536}, entry->getUIntValue(coverageCount), entry->hasTag(novel)});
+        }
+        EXPECT_NE(snapshots[0].bytes, snapshots[1].bytes);
+        EXPECT_EQ(snapshots[0].bytes, snapshots[2].bytes);
+        EXPECT_TRUE(snapshots[0].novel);
+        EXPECT_TRUE(snapshots[1].novel);
+        EXPECT_FALSE(snapshots[2].novel);
+        for (std::size_t index = 0; index < entries.size(); ++index)
+            EXPECT_EQ(std::memcmp(entries[index]->getBufferPointer(trace), snapshots[index].bytes.data(), 65536), 0);
+        return snapshots;
+    }
+
+private:
+    void TestBody() override {}
+};
+
+TEST_F(ManagedStdinExecutorTest, SharedCoverageMatchesFileTransportForBothInputModes)
+{
+    for (auto mode : {InputMode::Stdin, InputMode::File})
+    {
+        const auto baseline = ManagedCoverageProbe().collect(mode, false);
+        const auto shared = ManagedCoverageProbe().collect(mode, true);
+        EXPECT_EQ(baseline, shared);
+    }
+}
+
+TEST_P(ReusedManagedHarnessTest, ReusedHarnessDeliversEmptyStdinForAnUnallocatedTestcase)
+{
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, GetParam());
     auto& storage = *helper.getStorage();
     auto* entry = storage.createNewEntry();
 
@@ -145,9 +227,9 @@ TEST_F(ManagedStdinExecutorTest, ReusedHarnessDeliversEmptyStdinForAnUnallocated
     EXPECT_TRUE(entry->hasTag(success));
 }
 
-TEST_F(ManagedStdinExecutorTest, ReusesHarnessAndPublishesRepeatableCoverage)
+TEST_P(ReusedManagedHarnessTest, ReusesHarnessAndPublishesRepeatableCoverage)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true);
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, GetParam());
     auto& storage = *helper.getStorage();
     auto* first = addTestcase(0, static_cast<char>(255));
     auto* requiresPriorTestcase = addTestcase('P', 0);
@@ -166,9 +248,9 @@ TEST_F(ManagedStdinExecutorTest, ReusesHarnessAndPublishesRepeatableCoverage)
     EXPECT_EQ(std::memcmp(first->getBufferPointer(trace), repeated->getBufferPointer(trace), 65536), 0);
 }
 
-TEST_F(ManagedStdinExecutorTest, ReusesHarnessAcrossFilePathTestcases)
+TEST_P(ReusedManagedHarnessTest, ReusesHarnessAcrossFilePathTestcases)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::File);
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::File, GetParam());
     auto& storage = *helper.getStorage();
     auto* first = addTestcase('L', 0);
     auto* second = addTestcase('P', 0);
@@ -205,9 +287,9 @@ TEST_F(ManagedStdinExecutorTest, DeliversFilePathWithFreshProcessByDefault)
     EXPECT_TRUE(requiresPriorTestcase->hasTag(crashed));
 }
 
-TEST_F(ManagedStdinExecutorTest, DeliversTestcasesLargerThanThePipeBuffer)
+TEST_P(ReusedManagedHarnessTest, DeliversTestcasesLargerThanThePipeBuffer)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true);
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, GetParam());
     auto& storage = *helper.getStorage();
     auto* entry = storage.createNewEntry();
     std::vector<char> bytes(128 * 1024, static_cast<char>(0xff));
@@ -219,9 +301,9 @@ TEST_F(ManagedStdinExecutorTest, DeliversTestcasesLargerThanThePipeBuffer)
     EXPECT_EQ(entry->getBufferSize(trace), 65536);
 }
 
-TEST_F(ManagedStdinExecutorTest, ReplacesReusedHarnessAfterTestcaseFailures)
+TEST_P(ReusedManagedHarnessTest, ReplacesReusedHarnessAfterTestcaseFailures)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true);
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, GetParam());
     auto& storage = *helper.getStorage();
     auto* rejected = addTestcase('R', 0);
     auto* unexpected = addTestcase('E', 0);
@@ -240,12 +322,21 @@ TEST_F(ManagedStdinExecutorTest, ReplacesReusedHarnessAfterTestcaseFailures)
     EXPECT_TRUE(exited->hasTag(crashed));
     EXPECT_TRUE(timedOut->hasTag(hung));
     for (auto* entry : {unexpected, timedOut, exited})
+    {
         EXPECT_FALSE(entry->hasTag(success));
+        EXPECT_FALSE(entry->hasTag(novel));
+        EXPECT_LE(entry->getBufferSize(trace), 0);
+        EXPECT_EQ(entry->getUIntValue(coverageCount), 0u);
+    }
+    for (auto* entry : {afterException, afterTimeout, afterExit})
+        ASSERT_EQ(entry->getBufferSize(trace), 65536);
+    EXPECT_EQ(std::memcmp(afterException->getBufferPointer(trace), afterTimeout->getBufferPointer(trace), 65536), 0);
+    EXPECT_EQ(std::memcmp(afterException->getBufferPointer(trace), afterExit->getBufferPointer(trace), 65536), 0);
 }
 
-TEST_F(ManagedStdinExecutorTest, ReportsResetFailureAndReplacesHarness)
+TEST_P(ReusedManagedHarnessTest, ReportsResetFailureAndReplacesHarness)
 {
-    configure(VMF_TEST_MANAGED_HARNESS, true);
+    configure(VMF_TEST_MANAGED_HARNESS, true, InputMode::Stdin, GetParam());
     auto& storage = *helper.getStorage();
     auto* resetFailure = addTestcase('S', 0);
     auto* afterReset = addTestcase('F', 0);
@@ -256,17 +347,20 @@ TEST_F(ManagedStdinExecutorTest, ReportsResetFailureAndReplacesHarness)
     EXPECT_FALSE(resetFailure->hasTag(crashed));
     EXPECT_FALSE(resetFailure->hasTag(hung));
     EXPECT_FALSE(resetFailure->hasTag(novel));
+    EXPECT_LE(resetFailure->getBufferSize(trace), 0);
+    EXPECT_EQ(resetFailure->getUIntValue(coverageCount), 0u);
     EXPECT_TRUE(afterReset->hasTag(success));
+    EXPECT_EQ(afterReset->getBufferSize(trace), 65536);
 }
 
-TEST_F(ManagedStdinExecutorTest, ReportsReplacementStartupFailureAsCampaignError)
+TEST_P(ReusedManagedHarnessTest, ReportsReplacementStartupFailureAsCampaignError)
 {
-    expectReplacementStartupFailure('N');
+    expectReplacementStartupFailure('N', GetParam());
 }
 
-TEST_F(ManagedStdinExecutorTest, ReportsReplacementReadinessTimeoutAsCampaignError)
+TEST_P(ReusedManagedHarnessTest, ReportsReplacementReadinessTimeoutAsCampaignError)
 {
-    expectReplacementStartupFailure('W');
+    expectReplacementStartupFailure('W', GetParam());
 }
 
 TEST_F(ManagedStdinExecutorTest, StartsFreshProcessesByDefault)

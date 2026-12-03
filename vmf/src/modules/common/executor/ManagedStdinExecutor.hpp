@@ -28,6 +28,7 @@ private:
     std::chrono::milliseconds timeout{};
     struct ReusedHarness;
     bool reuseProcess = false;
+    bool useSharedCoverage = false;
     bool useFilePath = false;
     std::unique_ptr<ReusedHarness> reusedHarness;
     AFLCoverageUtil coverage;
