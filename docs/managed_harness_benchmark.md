@@ -41,7 +41,12 @@ can carry over between runs.
 Fifteen Release repetitions alternated the order of the file and shared
 coverage transports for each input mode. The process was pinned to CPUs 28,
 30, 32, and 34 on Ubuntu 24.04.2 LTS with an Intel Xeon E5-2697 v4. The
-instrumenter and coverage runtime were built from `7e16036`.
+build used GCC 13.3.0, Unix Makefiles, .NET SDK 10.0.115, and instrumenter
+and coverage runtime revision `7e16036`.
+
+Both testcase input modes also passed an A–B–A check on all 65,536 raw
+coverage bytes produced by the fixture. The executor tests compared
+classified bytes, coverage counts, novelty, and retained coverage separately.
 
 | Testcase input | Coverage | Median first testcase (ms) | Median steady-state testcases/s | Range (testcases/s) |
 | --- | --- | ---: | ---: | ---: |
@@ -54,6 +59,24 @@ For stdin, shared memory improved steady-state throughput in all 15 pairs.
 The median paired improvement was 14.5%, and the throughput ranges were
 disjoint. File-path input showed a median paired change of −0.4%, within
 run-to-run variation.
+
+### Windows fixture
+
+Five Release repetitions ran on the same GitHub-hosted `windows-2022` x64
+runner (image `20261129.381.1`, MSVC `19.44.35230.0`). The runner's default
+SDK was .NET 11.0.100 and the fixture targeted .NET 10. Each repetition ran
+the benchmark cases in the same order.
+[Windows CI run](https://github.com/dkoch144/VaderModularFuzzer/actions/runs/47179898848)
+
+| Testcase input | Coverage | Median first testcase (ms) | Median steady-state testcases/s | Range (testcases/s) |
+| --- | --- | ---: | ---: | ---: |
+| stdin | File | 77.3 | 1270 | 1241–1288 |
+| stdin | Shared memory | 79.0 | 7714 | 7449–7837 |
+| File path | File | 80.0 | 531 | 495–537 |
+| File path | Shared memory | 80.0 | 783 | 687–793 |
+
+The throughput ranges were disjoint for both input modes. The median paired
+improvement was 508% for stdin and 46% for file-path input.
 
 ### Instrumented StbImageSharp
 
