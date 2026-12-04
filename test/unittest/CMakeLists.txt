@@ -103,6 +103,11 @@ if(VMF_ENABLE_DOTNET AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
   target_compile_definitions(VmfTest PRIVATE
     VMF_TEST_DOTNET="${VMF_DOTNET_EXECUTABLE}"
     VMF_TEST_MANAGED_HARNESS="${managed_fixture_dir}-staged/ManagedHarness.dll")
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_dependencies(VmfTest vmf_managed_haystack)
+    target_compile_definitions(VmfTest PRIVATE
+      VMF_TEST_MANAGED_HAYSTACK="${CMAKE_BINARY_DIR}/dotnet/managed-haystack/staged/ManagedHaystack.dll")
+  endif()
   add_custom_target(vmf_managed_harness_benchmark
     COMMAND "$<TARGET_FILE:VmfTest>" --gtest_also_run_disabled_tests
       "--gtest_filter=DISABLED_ManagedHarnessBenchmark.*"

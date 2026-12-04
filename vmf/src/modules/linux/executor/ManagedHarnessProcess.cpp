@@ -232,7 +232,7 @@ ManagedHarnessResult ManagedHarnessSession::run(const char* input, std::uint32_t
 
     char response{};
     auto result = transfer(channel, child, length.data(), nullptr, length.size(), deadline);
-    if (result == ManagedHarnessResult::Success)
+    if (result == ManagedHarnessResult::Success && input)
         result = transfer(channel, child, input, nullptr, size, deadline);
     if (result == ManagedHarnessResult::Success)
         result = transfer(channel, child, nullptr, &response, 1, deadline);

@@ -30,6 +30,7 @@ private:
     bool reuseProcess = false;
     bool useSharedCoverage = false;
     bool useFilePath = false;
+    bool useSharedMemory = false;
     std::unique_ptr<ReusedHarness> reusedHarness;
     AFLCoverageUtil coverage;
     alignas(uint64_t) std::array<uint8_t, coverageMapSize> cumulative{};

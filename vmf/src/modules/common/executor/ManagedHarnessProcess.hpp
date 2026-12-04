@@ -33,6 +33,7 @@ public:
     ManagedHarnessSession& operator=(const ManagedHarnessSession&) = delete;
 
     bool isRunning() const;
+    // On Linux, a null input sends only the length header for shared-memory delivery.
     ManagedHarnessResult run(const char* input, std::uint32_t size, std::chrono::milliseconds timeout);
 
 private:

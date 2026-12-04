@@ -125,6 +125,24 @@ VMF publishes a snapshot only after the testcase callback and reset complete
 successfully. A replacement process gets a new mapping. A missing shared
 coverage readiness signal is a configuration error.
 
+### Deliver managed testcases through shared memory on Linux
+
+Set `inputMode: shmem` and `reuseProcess: true` on `ManagedStdinExecutor`.
+VMF appends `--vmf-reuse-shmem` and the mapping path after the coverage and
+readiness paths. Use `ReusableStdinHarness.RunSharedMemory` with the coverage
+path, mapping path, synchronous testcase callback, and reset action. The
+callback receives a read-only stream that ends at the testcase length. VMF
+reports an error for inputs larger than 1 MiB.
+
+Run the managed Haystack example from the build directory:
+
+```sh
+./vader -c dotnet/managed-haystack/haystack_shmem.yaml
+```
+
+Run `ctest -R HaystackSharedMemoryMatchesReusedStdin --output-on-failure` to
+compare coverage and outcomes and verify recovery after the deliberate failure.
+
 ### Deliver managed testcases by file path
 
 Set `inputMode: file` on `ManagedStdinExecutor`. VMF stages a separate binary

@@ -3,6 +3,7 @@
 #include "ManagedHarnessProcess.hpp"
 #include "Logging.hpp"
 #include "ModuleFactory.hpp"
+#include "VmfUtil.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -129,6 +130,59 @@ private:
     void* data = nullptr;
 };
 
+constexpr std::size_t sharedInputCapacity = 1024 * 1024;
+
+#ifdef __linux__
+class SharedInput
+{
+public:
+    SharedInput()
+    {
+        const int fd = mkostemp(path, O_CLOEXEC);
+        if (fd < 0)
+            throw RuntimeException("Cannot create managed testcase mapping in /dev/shm",
+                                   RuntimeException::CONFIGURATION_ERROR);
+
+        if (posix_fallocate(fd, 0, sharedInputCapacity) == 0)
+            bytes = mmap(nullptr, sharedInputCapacity, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        close(fd);
+        if (bytes == MAP_FAILED)
+        {
+            unlink(path);
+            throw RuntimeException("Cannot map managed testcase shared memory",
+                                   RuntimeException::CONFIGURATION_ERROR);
+        }
+    }
+
+    ~SharedInput()
+    {
+        unlinkPath();
+        munmap(bytes, sharedInputCapacity);
+    }
+
+    SharedInput(const SharedInput&) = delete;
+    SharedInput& operator=(const SharedInput&) = delete;
+
+    const char* filename() const { return path; }
+
+    void unlinkPath() noexcept
+    {
+        if (path[0] && unlink(path) == 0)
+            path[0] = '\0';
+    }
+
+    void publish(const char* input, std::size_t size)
+    {
+        if (size > 0)
+            std::memcpy(bytes, input, size);
+    }
+
+private:
+    char path[sizeof("/dev/shm/vmf-managed-XXXXXX")] = "/dev/shm/vmf-managed-XXXXXX";
+    void* bytes = MAP_FAILED;
+};
+#endif
+
 void stageInput(const std::filesystem::path& path, const char* data, std::streamsize size)
 {
     std::ofstream input(path, std::ios::binary);
@@ -144,6 +198,10 @@ struct ManagedStdinExecutor::ReusedHarness
 {
     ScratchDirectory scratch;
     std::optional<SharedCoverageMap> sharedCoverage;
+
+#ifdef __linux__
+    std::unique_ptr<SharedInput> sharedInput;
+#endif
     std::unique_ptr<ManagedHarnessSession> session;
 };
 
@@ -177,10 +235,22 @@ void ManagedStdinExecutor::init(ConfigInterface& config)
         throw RuntimeException("ManagedStdinExecutor shared-memory coverageTransport requires reuseProcess",
                                RuntimeException::CONFIGURATION_ERROR);
     const auto inputMode = config.getStringParam(getModuleName(), "inputMode", "stdin");
-    if (inputMode != "stdin" && inputMode != "file")
-        throw RuntimeException("ManagedStdinExecutor inputMode must be stdin or file",
+    if (inputMode != "stdin" && inputMode != "file" && inputMode != "shmem")
+        throw RuntimeException("ManagedStdinExecutor inputMode must be stdin, file, or shmem",
                                RuntimeException::CONFIGURATION_ERROR);
     useFilePath = inputMode == "file";
+    useSharedMemory = inputMode == "shmem";
+    if (useSharedMemory && useSharedCoverage)
+        throw RuntimeException("Managed shared-memory coverage requires stdin or file testcase input",
+                               RuntimeException::CONFIGURATION_ERROR);
+#ifndef __linux__
+    if (useSharedMemory)
+        throw RuntimeException("Managed shared-memory input requires Linux",
+                               RuntimeException::CONFIGURATION_ERROR);
+#endif
+    if (useSharedMemory && !reuseProcess)
+        throw RuntimeException("Managed shared-memory input requires reuseProcess: true",
+                               RuntimeException::CONFIGURATION_ERROR);
 }
 
 void ManagedStdinExecutor::registerStorageNeeds(StorageRegistry& registry)
@@ -207,6 +277,9 @@ void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* ent
     ManagedHarnessResult result;
     const auto size = std::max(entry->getBufferSize(testcaseKey), 0);
     const char* input = size > 0 ? entry->getBufferPointer(testcaseKey) : nullptr;
+    if (useSharedMemory && static_cast<std::size_t>(size) > sharedInputCapacity)
+        throw RuntimeException("Managed shared-memory testcase exceeds 1 MiB",
+                               RuntimeException::UNEXPECTED_ERROR);
     std::filesystem::path testcasePath;
     if (useFilePath)
     {
@@ -230,7 +303,20 @@ void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* ent
             auto command = arguments;
             command.push_back((useSharedCoverage ? harness.sharedCoverage->path() : outputPath).u8string());
             command.push_back(harness.scratch.path("ready").u8string());
-            command.push_back(useFilePath ? "--vmf-reuse-file" : "--vmf-reuse-stdin");
+#ifdef __linux__
+            std::unique_ptr<SharedInput> mapping;
+            if (useSharedMemory)
+            {
+                harness.sharedInput.reset();
+                mapping = std::make_unique<SharedInput>();
+                command.push_back("--vmf-reuse-shmem");
+                command.push_back(mapping->filename());
+            }
+            else
+#endif
+            {
+                command.push_back(useFilePath ? "--vmf-reuse-file" : "--vmf-reuse-stdin");
+            }
             if (useSharedCoverage)
                 command.push_back("--vmf-shared-coverage");
             try
@@ -242,11 +328,26 @@ void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* ent
                 harness.sharedCoverage.reset();
                 throw;
             }
+#ifdef __linux__
+            if (mapping)
+            {
+                mapping->unlinkPath();
+                harness.sharedInput = std::move(mapping);
+            }
+#endif
         }
         if (!useSharedCoverage)
             std::filesystem::remove(outputPath);
         try
         {
+#ifdef __linux__
+            if (useSharedMemory)
+            {
+                harness.sharedInput->publish(input, static_cast<std::size_t>(size));
+                result = harness.session->run(nullptr, static_cast<std::uint32_t>(size), timeout);
+            }
+            else
+#endif
             if (useFilePath)
             {
                 const auto path = testcasePath.u8string();
@@ -262,6 +363,10 @@ void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* ent
             // A partial request cannot be retried on the same stream.
             harness.session.reset();
             harness.sharedCoverage.reset();
+
+#ifdef __linux__
+            harness.sharedInput.reset();
+#endif
             throw;
         }
         if (result != ManagedHarnessResult::Success && useSharedCoverage)
@@ -307,6 +412,10 @@ void ManagedStdinExecutor::runTestCase(StorageModule& storage, StorageEntry* ent
     entry->setValue(timingKey, static_cast<unsigned int>(std::clamp<decltype(elapsed)::rep>(
         elapsed.count(), 1, std::numeric_limits<unsigned int>::max())));
     entry->setValue(coverageCountKey, 0u);
+#ifdef __linux__
+    if (useSharedMemory && result != ManagedHarnessResult::Success)
+        reusedHarness->sharedInput.reset();
+#endif
     if (result == ManagedHarnessResult::ResetFailed)
     {
         LOG_ERROR << "Managed harness failed to reset testcase state. VMF will start a replacement harness.";

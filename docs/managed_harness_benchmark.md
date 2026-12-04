@@ -134,3 +134,21 @@ GCC 13.3.0, the Unix Makefiles generator, and .NET SDK 10.0.115.
 The Windows run used the GitHub-hosted `windows-2022` x64 runner, image
 `20261123.376.1`, with Visual Studio 2022 and .NET SDK 10.0.404.
 [Windows CI run](https://github.com/dkoch144/VaderModularFuzzer/actions/runs/46449354147)
+
+## Managed Haystack shared-memory trial
+
+On Linux, build `VmfTest` and run the following from the build directory.
+
+```sh
+./build_artifacts/VmfTest --gtest_also_run_disabled_tests \
+  --gtest_filter=ManagedStdinExecutorTest.DISABLED_HaystackSharedMemoryThroughput
+```
+
+Each invocation measures four batches in stdin, shared memory, shared memory,
+stdin order. Each batch runs 1,000 identical 64 KiB Haystack testcases through
+the executor after one warmup testcase. The timed interval includes coverage
+collection and excludes harness startup and testcase preparation.
+
+Across three local Release runs, reused stdin averaged 1,133 testcases/s and
+shared memory averaged 1,221 testcases/s, a 7.8% increase on this workload.
+These rates divide the total testcase count by total elapsed time per mode.

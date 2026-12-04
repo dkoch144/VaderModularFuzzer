@@ -171,6 +171,91 @@ TEST_F(DISABLED_ManagedHarnessBenchmark, FileReuse)
     measure(InputMode::File, true);
 }
 
+#ifdef VMF_TEST_MANAGED_HAYSTACK
+TEST_F(ManagedStdinExecutorTest, HaystackSharedMemoryMatchesReusedStdin)
+{
+    configure(VMF_TEST_MANAGED_HAYSTACK, true);
+    auto& storage = *helper.getStorage();
+    std::string longTestcase(1024 * 1024, 'x');
+    longTestcase.replace(0, 6, "xeedle");
+    std::array<std::string, 6> sequence{longTestcase, "n", "", "needl", "needle", "needl"};
+    std::array<std::vector<char>, sequence.size()> stdinCoverage;
+
+    for (const bool useSharedMemory : {false, true})
+    {
+        if (useSharedMemory)
+        {
+            helper.getConfig()->setStringParam("ManagedStdinExecutor", "inputMode", "shmem");
+            executor->init(*helper.getConfig());
+        }
+
+        for (std::size_t index = 0; index < sequence.size(); ++index)
+        {
+            auto& input = sequence[index];
+            auto* entry = storage.createNewEntry();
+            if (!input.empty())
+                entry->allocateAndCopyBuffer(testcase, input.size(), input.data());
+            executor->runTestCase(storage, entry);
+
+            const bool deliberateFailure = input == "needle";
+            EXPECT_EQ(entry->hasTag(crashed), deliberateFailure);
+            EXPECT_FALSE(entry->hasTag(hung));
+            ASSERT_EQ(entry->hasTag(success), !deliberateFailure);
+            if (deliberateFailure)
+                continue;
+
+            ASSERT_EQ(entry->getBufferSize(trace), 65536);
+            const auto* bits = entry->getBufferPointer(trace);
+            if (useSharedMemory)
+                EXPECT_EQ(std::memcmp(bits, stdinCoverage[index].data(), stdinCoverage[index].size()), 0)
+                    << "Testcase " << index;
+            else
+                stdinCoverage[index].assign(bits, bits + 65536);
+        }
+    }
+
+    auto* oversized = storage.createNewEntry();
+    std::string input(longTestcase.size() + 1, 'x');
+    oversized->allocateAndCopyBuffer(testcase, input.size(), input.data());
+    EXPECT_THROW(executor->runTestCase(storage, oversized), RuntimeException);
+}
+
+TEST_F(ManagedStdinExecutorTest, DISABLED_HaystackSharedMemoryThroughput)
+{
+    configure(VMF_TEST_MANAGED_HAYSTACK, true);
+    auto& storage = *helper.getStorage();
+    using Clock = std::chrono::steady_clock;
+    for (const char* mode : {"stdin", "shmem", "shmem", "stdin"})
+    {
+        helper.getConfig()->setStringParam("ManagedStdinExecutor", "inputMode", mode);
+        executor->init(*helper.getConfig());
+
+        std::string input(64 * 1024, 'x');
+        auto* warmup = storage.createNewEntry();
+        warmup->allocateAndCopyBuffer(testcase, input.size(), input.data());
+        executor->runTestCase(storage, warmup);
+        ASSERT_TRUE(warmup->hasTag(success));
+
+        std::array<StorageEntry*, 1000> entries{};
+        for (auto*& entry : entries)
+        {
+            entry = storage.createNewEntry();
+            entry->allocateAndCopyBuffer(testcase, input.size(), input.data());
+        }
+        const auto start = Clock::now();
+        for (auto* entry : entries)
+            executor->runTestCase(storage, entry);
+        const auto seconds = std::chrono::duration<double>(Clock::now() - start).count();
+
+        for (auto* entry : entries)
+            ASSERT_TRUE(entry->hasTag(success));
+        std::cout << "managed_haystack," << mode << ',' << entries.size() << ','
+                  << entries.size() / seconds << " testcases/s\n";
+        storage.clearNewAndLocalEntries();
+    }
+}
+#endif
+
 TEST_F(DISABLED_ManagedHarnessBenchmark, StdinShared)
 {
     measure(InputMode::Stdin, true, true);

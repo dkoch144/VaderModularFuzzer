@@ -6,6 +6,9 @@ try
     if ((args.Length == 3 || sharedCoverage) && args[2] == ReusableStdinHarness.Argument)
         return ReusableStdinHarness.Run(args[0], RunTestcase, () => { }, sharedCoverage);
 
+    if (args.Length == 4 && args[2] == ReusableStdinHarness.SharedMemoryArgument)
+        return ReusableStdinHarness.RunSharedMemory(args[0], args[3], RunTestcase, () => { });
+
     using var stdin = Console.OpenStandardInput();
     using var input = new MemoryStream();
     stdin.CopyTo(input);
